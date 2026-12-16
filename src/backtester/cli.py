@@ -9,6 +9,7 @@ from pathlib import Path
 from . import __version__
 from .data import DataError, generate_gbm, load_csv
 from .engine import BacktestConfig, run_backtest
+from .optimize import grid_search
 from .report import format_metrics, format_trades, save_equity_csv, save_plot, to_json
 from .strategies import get_strategy, list_strategies
 
@@ -21,6 +22,23 @@ def _parse_params(items: list[str] | None) -> dict[str, str]:
         key, value = item.split("=", 1)
         params[key.strip()] = value.strip()
     return params
+
+
+def _parse_grid(items: list[str]) -> dict[str, list[str]]:
+    grid = {}
+    for key, value in _parse_params(items).items():
+        if ":" in value and "," not in value:
+            # aralık: start:stop:step (stop dahil)
+            start, stop, *step = (float(x) for x in value.split(":"))
+            step_size = step[0] if step else 1.0
+            values, current = [], start
+            while current <= stop + 1e-9:
+                values.append(str(int(current)) if current.is_integer() else str(round(current, 10)))
+                current += step_size
+            grid[key] = values
+        else:
+            grid[key] = [v.strip() for v in value.split(",") if v.strip()]
+    return grid
 
 
 def _config(args: argparse.Namespace) -> BacktestConfig:
@@ -74,6 +92,29 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_optimize(args: argparse.Namespace) -> int:
+    df = _load(args)
+    opt = grid_search(
+        df,
+        args.strategy,
+        _parse_grid(args.grid),
+        config=_config(args),
+        metric=args.metric,
+        allow_short=args.short,
+        train_ratio=args.split,
+    )
+    print(f"{len(opt.table)} kombinasyon denendi, sıralama: {opt.metric}\n")
+    print(opt.table.head(args.top).to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+    print(f"\nEn iyi parametreler: {opt.best_params}")
+    if opt.out_of_sample is not None:
+        oos = opt.out_of_sample
+        print(
+            f"Örneklem dışı (son %{(1 - args.split) * 100:.0f}): sharpe={oos['sharpe']:.2f}, "
+            f"getiri={oos['total_return'] * 100:.2f}%, max düşüş={oos['max_drawdown'] * 100:.2f}%"
+        )
+    return 0
+
+
 def _add_common(p: argparse.ArgumentParser) -> None:
     src = p.add_argument_group("veri")
     src.add_argument("--data", "-d", help="OHLCV CSV dosyası (boşsa sentetik veri)")
@@ -113,6 +154,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--equity-csv", help="sermaye eğrisi CSV dosyası")
     p.add_argument("--plot", help="PNG grafik (matplotlib gerekir)")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("optimize", help="parametre ızgarası tara")
+    _add_common(p)
+    p.add_argument("--grid", "-g", action="append", required=True, metavar="AD=a,b,c|start:stop:step")
+    p.add_argument("--metric", default="sharpe")
+    p.add_argument("--top", type=int, default=10)
+    p.add_argument("--split", type=float, help="eğitim oranı (ör. 0.7); kalan kısım örneklem dışı test")
+    p.set_defaults(func=cmd_optimize)
     return parser
 
 
