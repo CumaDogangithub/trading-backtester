@@ -80,3 +80,31 @@ def load_csv(path: str | Path, date_column: str | None = None) -> pd.DataFrame:
     df = df.dropna(subset=[date_col]).set_index(date_col)
     df.index.name = "date"
     return validate_ohlcv(df)
+
+
+def generate_gbm(
+    periods: int = 1000,
+    start_price: float = 100.0,
+    mu: float = 0.08,
+    sigma: float = 0.25,
+    start: str = "2020-01-01",
+    freq: str = "B",
+    seed: int | None = 42,
+) -> pd.DataFrame:
+    """Geometrik Brown hareketiyle sentetik günlük OHLCV üretir (demo ve testler için).
+
+    ``mu`` ve ``sigma`` yıllıktır; 252 işlem günü varsayılır.
+    """
+    if periods < 2:
+        raise ValueError("periods en az 2 olmalı")
+    rng = np.random.default_rng(seed)
+    dt = 1 / 252
+    shocks = rng.normal((mu - 0.5 * sigma**2) * dt, sigma * np.sqrt(dt), periods)
+    close = start_price * np.exp(np.cumsum(shocks))
+    open_ = np.concatenate([[start_price], close[:-1]]) * np.exp(rng.normal(0, sigma * np.sqrt(dt) / 4, periods))
+    spread = np.abs(rng.normal(0, sigma * np.sqrt(dt) / 2, periods))
+    high = np.maximum(open_, close) * (1 + spread)
+    low = np.minimum(open_, close) * (1 - spread)
+    volume = rng.integers(100_000, 1_000_000, periods)
+    index = pd.date_range(start=start, periods=periods, freq=freq, name="date")
+    return pd.DataFrame({"open": open_, "high": high, "low": low, "close": close, "volume": volume}, index=index)
