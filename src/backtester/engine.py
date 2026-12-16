@@ -13,6 +13,7 @@ import pandas as pd
 
 from .data import validate_ohlcv
 from .strategies import Strategy
+from .trades import extract_trades
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class BacktestResult:
     returns: pd.Series  # stratejinin bar getirileri (maliyetler düşülmüş)
     equity: pd.Series
     benchmark: pd.Series  # al-tut sermaye eğrisi
+    trades: pd.DataFrame = field(default_factory=pd.DataFrame)
 
     def summary(self) -> dict:
         return {
@@ -86,4 +88,5 @@ def run_backtest(df: pd.DataFrame, strategy: Strategy, config: BacktestConfig | 
         equity=equity,
         benchmark=benchmark,
     )
+    result.trades = extract_trades(df["close"], positions, bar_returns, config)
     return result
