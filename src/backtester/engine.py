@@ -13,6 +13,7 @@ import pandas as pd
 
 from .data import validate_ohlcv
 from .strategies import Strategy
+from .metrics import compute_metrics
 from .trades import extract_trades
 
 
@@ -47,6 +48,7 @@ class BacktestResult:
     equity: pd.Series
     benchmark: pd.Series  # al-tut sermaye eğrisi
     trades: pd.DataFrame = field(default_factory=pd.DataFrame)
+    metrics: dict = field(default_factory=dict)
 
     def summary(self) -> dict:
         return {
@@ -57,6 +59,7 @@ class BacktestResult:
             "end": self.equity.index[-1].isoformat(),
             "bars": len(self.equity),
             "final_equity": round(float(self.equity.iloc[-1]), 2),
+            "metrics": self.metrics,
         }
 
 
@@ -89,4 +92,5 @@ def run_backtest(df: pd.DataFrame, strategy: Strategy, config: BacktestConfig | 
         benchmark=benchmark,
     )
     result.trades = extract_trades(df["close"], positions, bar_returns, config)
+    result.metrics = compute_metrics(result)
     return result
