@@ -18,14 +18,22 @@ from .strategies import Strategy
 @dataclass(frozen=True)
 class BacktestConfig:
     initial_capital: float = 10_000.0
+    commission_bps: float = 0.0  # her alım/satım için, baz puan (10 = %0.1)
+    slippage_bps: float = 0.0
     periods_per_year: int = 252
     risk_free_rate: float = 0.0  # yıllık
 
     def __post_init__(self) -> None:
         if self.initial_capital <= 0:
             raise ValueError("Başlangıç sermayesi pozitif olmalı")
+        if self.commission_bps < 0 or self.slippage_bps < 0:
+            raise ValueError("Maliyetler negatif olamaz")
         if self.periods_per_year <= 0:
             raise ValueError("periods_per_year pozitif olmalı")
+
+    @property
+    def cost_per_side(self) -> float:
+        return (self.commission_bps + self.slippage_bps) / 10_000
 
 
 @dataclass
@@ -63,7 +71,8 @@ def run_backtest(df: pd.DataFrame, strategy: Strategy, config: BacktestConfig | 
     positions = target.shift(1).fillna(0.0).rename("position")
     bar_returns = df["close"].pct_change().fillna(0.0)
     gross = positions * bar_returns
-    returns = gross.rename("returns")
+    turnover = positions.diff().abs().fillna(positions.abs())
+    returns = (gross - turnover * config.cost_per_side).rename("returns")
 
     equity = (config.initial_capital * (1 + returns).cumprod()).rename("equity")
     benchmark = (config.initial_capital * df["close"] / df["close"].iloc[0]).rename("benchmark")
